@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-status-bar-style" content="default">
+<title>Tabata 跳绳计时器</title>
+<style>
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+  :root {
+    --sprint: #FF3B30;
+    --sprint-soft: #FF6961;
+    --rest: #34C759;
+    --rest-soft: #6DD58C;
+    --done-color: #007AFF;
+    --bg: #F2F2F7;
+    --text: #1C1C1E;
+    --text-secondary: #8E8E93;
+    --text-tertiary: #AEAEB2;
+    /* liquid glass tokens */
+    --glass-bg: rgba(255,255,255,0.55);
+    --glass-bg-heavy: rgba(255,255,255,0.72);
+    --glass-border: rgba(255,255,255,0.75);
+    --glass-border-subtle: rgba(255,255,255,0.45);
+    --glass-shadow: rgba(0,0,0,0.06);
+    --glass-blur: 24px;
+    --glass-saturate: 180%;
+  }
+
+  body {
+    font-family: -apple-system, 'SF Pro Display', 'PingFang SC', 'Helvetica Neue', sans-serif;
+    color: var(--text);
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: max(env(safe-area-inset-top), 32px) 24px max(env(safe-area-inset-bottom), 28px);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+    /* base mesh gradient background */
+    background:
+      radial-gradient(ellipse at 20% 0%, rgba(200,210,240,0.5) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 100%, rgba(220,200,240,0.4) 0%, transparent 50%),
+      var(--bg);
+  }
+
+  body.phase-sprint {
+    background:
+      radial-gradient(ellipse at 50% 30%, rgba(255,59,48,0.1) 0%, transparent 60%),
+      radial-gradient(ellipse at 20% 0%, rgba(200,210,240,0.3) 0%, transparent 50%),
+      var(--bg);
+  }
+  body.phase-rest {
+    background:
+      radial-gradient(ellipse at 50% 30%, rgba(52,199,89,0.1) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 100%, rgba(180,230,200,0.3) 0%, transparent 50%),
+      var(--bg);
+  }
+  body.phase-done {
+    background:
+      radial-gradient(ellipse at 50% 40%, rgba(0,122,255,0.08) 0%, transparent 60%),
+      radial-gradient(ellipse at 20% 0%, rgba(200,210,240,0.4) 0%, transparent 50%),
+      var(--bg);
+  }
+  body.phase-ready {
+    background:
+      radial-gradient(ellipse at 20% 0%, rgba(200,210,240,0.5) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 100%, rgba(220,200,240,0.4) 0%, transparent 50%),
+      var(--bg);
+  }
+
+  /* -- TOP -- */
+  .top {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    z-index: 2;
+  }
+
+  .phase-label {
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    transition: color 0.4s, transform 0.3s, opacity 0.3s;
+    min-height: 2.2rem;
+  }
+  body.phase-sprint .phase-label { color: var(--sprint); }
+  body.phase-rest   .phase-label { color: var(--rest); }
+  body.phase-done   .phase-label { color: var(--done-color); }
+  .phase-label.ready             { color: var(--text-secondary); }
+
+  .phase-label.pop {
+    animation: popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  @keyframes popIn {
+    0%   { transform: scale(0.7); opacity: 0; }
+    100% { transform: scale(1);   opacity: 1; }
+  }
+
+  .round-label {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    letter-spacing: 0.06em;
+    font-weight: 500;
+  }
+
+  .elapsed-label {
+    font-size: 0.72rem;
+    color: var(--text-tertiary);
+    letter-spacing: 0.04em;
+    font-weight: 400;
+    margin-top: 2px;
+  }
+
+  /* -- RING -- */
+  .ring-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* glass disc behind ring */
+  .ring-wrap::before {
+    content: '';
+    position: absolute;
+    width: 250px;
+    height: 250px;
+    border-radius: 50%;
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 8px 32px var(--glass-shadow),
+      inset 0 1px 0 rgba(255,255,255,0.8);
+  }
+
+  .ring-svg {
+    transform: rotate(-90deg);
+    position: relative;
+    z-index: 1;
+  }
+
+  .ring-bg {
+    fill: none;
+    stroke: rgba(0,0,0,0.06);
+    stroke-width: 7;
+  }
+
+  .ring-progress {
+    fill: none;
+    stroke-width: 7;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.95s linear, stroke 0.5s ease;
+  }
+  body.phase-sprint .ring-progress {
+    stroke: var(--sprint);
+    filter: drop-shadow(0 0 6px rgba(255,59,48,0.35));
+  }
+  body.phase-rest .ring-progress {
+    stroke: var(--rest);
+    filter: drop-shadow(0 0 6px rgba(52,199,89,0.35));
+  }
+  body.phase-done .ring-progress {
+    stroke: var(--done-color);
+    filter: drop-shadow(0 0 6px rgba(0,122,255,0.35));
+  }
+  .ring-progress.reset-anim {
+    transition: stroke-dashoffset 0.3s ease;
+  }
+
+  .ring-glow {
+    fill: none;
+    stroke-width: 18;
+    stroke-linecap: round;
+    opacity: 0.1;
+    transition: stroke 0.5s ease;
+  }
+  body.phase-sprint .ring-glow { stroke: var(--sprint); }
+  body.phase-rest   .ring-glow { stroke: var(--rest); }
+  body.phase-done   .ring-glow { stroke: var(--done-color); }
+
+  .ring-inner {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    z-index: 2;
+  }
+
+  .countdown {
+    font-size: 6rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    transition: color 0.4s, transform 0.15s;
+    color: var(--text);
+  }
+  body.phase-sprint .countdown { color: var(--sprint); }
+  body.phase-rest   .countdown { color: var(--rest); }
+  body.phase-done   .countdown { color: var(--done-color); }
+
+  .countdown.pulse {
+    animation: pulse 0.8s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50%      { transform: scale(1.06); }
+  }
+
+  .countdown.tick-bump {
+    animation: tickBump 0.2s ease-out;
+  }
+  @keyframes tickBump {
+    0%   { transform: scale(1.12); }
+    100% { transform: scale(1); }
+  }
+
+  .phase-sub {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    letter-spacing: 0.08em;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+
+  /* -- ROUND DOTS -- */
+  .dots-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: 320px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.08);
+    transition: background 0.3s, transform 0.3s, box-shadow 0.3s;
+  }
+  .dot.done {
+    background: rgba(0,0,0,0.22);
+  }
+  .dot.active {
+    background: var(--sprint);
+    transform: scale(1.4);
+    box-shadow: 0 0 8px rgba(255,59,48,0.4);
+  }
+  body.phase-rest .dot.active {
+    background: var(--rest);
+    box-shadow: 0 0 8px rgba(52,199,89,0.4);
+  }
+
+  /* ========================================
+     LIQUID GLASS - shared mixin
+     ======================================== */
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 4px 16px var(--glass-shadow),
+      inset 0 1px 0 rgba(255,255,255,0.85);
+    position: relative;
+  }
+  /* specular highlight on top edge */
+  .glass::before {
+    content: '';
+    position: absolute;
+    top: 1px;
+    left: 12%;
+    right: 12%;
+    height: 40%;
+    border-radius: inherit;
+    background: linear-gradient(
+      180deg,
+      rgba(255,255,255,0.55) 0%,
+      rgba(255,255,255,0) 100%
+    );
+    pointer-events: none;
+  }
+
+  /* -- ROUND SELECTOR -- */
+  .selector-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    transition: opacity 0.3s, transform 0.3s;
+  }
+  .selector-wrap.hidden {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+  }
+
+  .selector-label {
+    font-size: 0.7rem;
+    color: var(--text-tertiary);
+    letter-spacing: 0.1em;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  .selector-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  .sel-btn {
+    width: 66px;
+    height: 40px;
+    border-radius: 14px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--text-secondary);
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    -webkit-tap-highlight-color: transparent;
+    /* liquid glass */
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 2px 8px var(--glass-shadow),
+      inset 0 1px 0 rgba(255,255,255,0.8);
+  }
+  .sel-btn.active {
+    border-color: rgba(255,59,48,0.35);
+    background: rgba(255,59,48,0.1);
+    color: var(--sprint);
+    box-shadow:
+      0 2px 12px rgba(255,59,48,0.12),
+      inset 0 1px 0 rgba(255,255,255,0.6);
+  }
+  .sel-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+  /* -- CONTROLS -- */
+  .controls {
+    display: flex;
+    gap: 14px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .btn {
+    flex: 1;
+    max-width: 160px;
+    height: 54px;
+    border-radius: 22px;
+    border: none;
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.03em;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    -webkit-tap-highlight-color: transparent;
+    position: relative;
+    overflow: hidden;
+  }
+  .btn:active { transform: scale(0.95); }
+
+  /* -- START button: tinted liquid glass -- */
+  .btn-start {
+    background: linear-gradient(
+      180deg,
+      rgba(255,59,48,0.75) 0%,
+      rgba(255,59,48,0.6) 100%
+    );
+    color: #fff;
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid rgba(255,255,255,0.3);
+    box-shadow:
+      0 6px 24px rgba(255,59,48,0.25),
+      inset 0 1px 0 rgba(255,255,255,0.4);
+  }
+  /* specular highlight */
+  .btn-start::before {
+    content: '';
+    position: absolute;
+    top: 1px;
+    left: 15%;
+    right: 15%;
+    height: 45%;
+    border-radius: inherit;
+    background: linear-gradient(
+      180deg,
+      rgba(255,255,255,0.4) 0%,
+      rgba(255,255,255,0) 100%
+    );
+    pointer-events: none;
+  }
+
+  .btn-start.paused {
+    background: linear-gradient(
+      180deg,
+      rgba(52,199,89,0.75) 0%,
+      rgba(52,199,89,0.6) 100%
+    );
+    box-shadow:
+      0 6px 24px rgba(52,199,89,0.2),
+      inset 0 1px 0 rgba(255,255,255,0.4);
+  }
+
+  /* -- RESET button: neutral liquid glass -- */
+  .btn-reset {
+    background: var(--glass-bg-heavy);
+    color: var(--text-secondary);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 4px 16px var(--glass-shadow),
+      inset 0 1px 0 rgba(255,255,255,0.85);
+  }
+  .btn-reset::before {
+    content: '';
+    position: absolute;
+    top: 1px;
+    left: 15%;
+    right: 15%;
+    height: 45%;
+    border-radius: inherit;
+    background: linear-gradient(
+      180deg,
+      rgba(255,255,255,0.5) 0%,
+      rgba(255,255,255,0) 100%
+    );
+    pointer-events: none;
+  }
+
+  /* -- PRE-START OVERLAY -- */
+  .prestart-overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(242,242,247,0.85);
+    backdrop-filter: blur(40px) saturate(200%);
+    -webkit-backdrop-filter: blur(40px) saturate(200%);
+    z-index: 100;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+  .prestart-overlay.show {
+    opacity: 1;
+    pointer-events: all;
+  }
+  .prestart-num {
+    font-size: 9rem;
+    font-weight: 900;
+    color: var(--text);
+    animation: prestartPop 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
+    text-align: center;
+    line-height: 1;
+  }
+  .prestart-num.go {
+    font-size: 5rem;
+    color: var(--sprint);
+  }
+  @keyframes prestartPop {
+    0%   { transform: scale(2); opacity: 0; }
+    40%  { transform: scale(0.95); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* -- DONE OVERLAY -- */
+  .done-msg {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(242,242,247,0.88);
+    backdrop-filter: blur(40px) saturate(200%);
+    -webkit-backdrop-filter: blur(40px) saturate(200%);
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--done-color);
+    gap: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s;
+    z-index: 99;
+    text-align: center;
+    padding: 24px;
+  }
+  .done-msg.show { opacity: 1; pointer-events: all; }
+
+  .done-msg .done-icon {
+    font-size: 3.5rem;
+    margin-bottom: 4px;
+    animation: doneBounce 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  @keyframes doneBounce {
+    0%   { transform: scale(0) rotate(-20deg); }
+    100% { transform: scale(1) rotate(0deg); }
+  }
+
+  .done-msg .done-title {
+    font-size: 1.8rem;
+    font-weight: 800;
+    color: var(--text);
+    letter-spacing: 0.01em;
+  }
+
+  .done-msg .done-stats {
+    display: flex;
+    gap: 8px;
+    margin: 16px 0 8px;
+  }
+
+  .done-msg .stat-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 14px 20px;
+    border-radius: 18px;
+    /* liquid glass stat card */
+    background: var(--glass-bg-heavy);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      0 4px 16px var(--glass-shadow),
+      inset 0 1px 0 rgba(255,255,255,0.8);
+  }
+  .done-msg .stat-value {
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .done-msg .stat-label {
+    font-size: 0.65rem;
+    color: var(--text-tertiary);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 600;
+  }
+
+  .done-msg p {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    font-weight: 400;
+    margin-top: 4px;
+  }
+
+  /* done button: blue tinted glass */
+  .done-msg .btn {
+    max-width: 200px;
+    width: 100%;
+    margin-top: 20px;
+    background: linear-gradient(
+      180deg,
+      rgba(0,122,255,0.75) 0%,
+      rgba(0,122,255,0.6) 100%
+    );
+    color: #fff;
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid rgba(255,255,255,0.3);
+    box-shadow:
+      0 6px 24px rgba(0,122,255,0.2),
+      inset 0 1px 0 rgba(255,255,255,0.4);
+  }
+  .done-msg .btn::before {
+    content: '';
+    position: absolute;
+    top: 1px;
+    left: 15%;
+    right: 15%;
+    height: 45%;
+    border-radius: inherit;
+    background: linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0) 100%);
+    pointer-events: none;
+  }
+
+  /* -- WARN FLASH (last 5s) -- */
+  .warn-flash {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  body.phase-sprint .warn-flash.on {
+    background: radial-gradient(circle at center, rgba(255,59,48,0.08) 0%, transparent 65%);
+    opacity: 1;
+  }
+  body.phase-rest .warn-flash.on {
+    background: radial-gradient(circle at center, rgba(52,199,89,0.08) 0%, transparent 65%);
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+
+<!-- WARN FLASH -->
+<div class="warn-flash" id="warnFlash"></div>
+
+<!-- PRE-START OVERLAY -->
+<div class="prestart-overlay" id="prestartOverlay">
+  <div class="prestart-num" id="prestartNum"></div>
+</div>
+
+<!-- TOP -->
+<div class="top">
+  <div class="phase-label ready" id="phaseLabel">准备开始</div>
+  <div class="round-label" id="roundLabel">第 -- / -- 轮</div>
+  <div class="elapsed-label" id="elapsedLabel"></div>
+</div>
+
+<!-- RING -->
+<div class="ring-wrap">
+  <svg class="ring-svg" id="ringSvg" width="270" height="270" viewBox="0 0 270 270">
+    <circle class="ring-glow" cx="135" cy="135" r="120"
+            stroke-dasharray="754" stroke-dashoffset="0"/>
+    <circle class="ring-bg" cx="135" cy="135" r="120"/>
+    <circle class="ring-progress" id="ringProgress" cx="135" cy="135" r="120"
+            stroke-dasharray="754" stroke-dashoffset="0"/>
+  </svg>
+  <div class="ring-inner">
+    <div class="countdown" id="countdown">40</div>
+    <div class="phase-sub" id="phaseSub">冲刺 40s / 休息 20s</div>
+  </div>
+</div>
+
+<!-- DOTS -->
+<div class="dots-row" id="dotsRow"></div>
+
+<!-- SELECTOR -->
+<div class="selector-wrap" id="selectorWrap">
+  <div class="selector-label">总轮数</div>
+  <div class="selector-row">
+    <button class="sel-btn active" data-val="10" onclick="setRounds(10)">10</button>
+    <button class="sel-btn" data-val="12" onclick="setRounds(12)">12</button>
+    <button class="sel-btn" data-val="15" onclick="setRounds(15)">15</button>
+  </div>
+</div>
+
+<!-- CONTROLS -->
+<div class="controls">
+  <button class="btn btn-start" id="startBtn" onclick="toggleStart()">开始</button>
+  <button class="btn btn-reset" id="resetBtn" onclick="resetTimer()">重置</button>
+</div>
+
+<!-- DONE -->
+<div class="done-msg" id="doneMsg">
+  <div class="done-icon">&#x1F3C6;</div>
+  <div class="done-title">训练完成!</div>
+  <div class="done-stats">
+    <div class="stat-item">
+      <div class="stat-value" id="doneRounds">0</div>
+      <div class="stat-label">轮数</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="doneTime">0:00</div>
+      <div class="stat-label">总用时</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="doneCals">0</div>
+      <div class="stat-label">估算 kcal</div>
+    </div>
+  </div>
+  <p id="doneSub"></p>
+  <button class="btn" onclick="closeDone()">再来一次</button>
+</div>
+
+<script>
+const SPRINT = 40, REST = 20;
+const RING_R = 120;
+const CIRC   = 2 * Math.PI * RING_R;
+
+let totalRounds  = 10;
+let curRound     = 0;
+let isSprint     = true;
+let timeLeft     = SPRINT;
+let running      = false;
+let ticker       = null;
+let wakeLock     = null;
+let elapsedSec   = 0;
+let elapsedTimer = null;
+
+const $ = id => document.getElementById(id);
+const elPhase     = $('phaseLabel');
+const elRound     = $('roundLabel');
+const elElapsed   = $('elapsedLabel');
+const elCount     = $('countdown');
+const elSub       = $('phaseSub');
+const elRing      = $('ringProgress');
+const elDots      = $('dotsRow');
+const elStart     = $('startBtn');
+const elDone      = $('doneMsg');
+const elSelector  = $('selectorWrap');
+const elPrestart  = $('prestartOverlay');
+const elPrestartN = $('prestartNum');
+const elWarnFlash = $('warnFlash');
+const body        = document.body;
+
+// -- Audio --
+let audioCtx;
+function getCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function beep(freq, dur, vol = 0.4) {
+  const ctx = getCtx();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(vol, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+  osc.start();
+  osc.stop(ctx.currentTime + dur);
+}
+
+function beepSprint() {
+  beep(880, 0.12, 0.5);
+  setTimeout(() => beep(880, 0.12, 0.5), 160);
+  vibrate([80, 60, 80]);
+}
+
+function beepRest() {
+  beep(440, 0.25, 0.45);
+  vibrate([120]);
+}
+
+function beepCountdown(sec) {
+  const vol = 0.2 + (5 - sec) * 0.06;
+  const freq = 600 + (5 - sec) * 40;
+  beep(freq, 0.1, vol);
+  vibrate([30]);
+}
+
+function beepPrestart() {
+  beep(700, 0.15, 0.35);
+  vibrate([50]);
+}
+
+function beepGo() {
+  beep(880, 0.15, 0.5);
+  setTimeout(() => beep(1100, 0.2, 0.5), 150);
+  vibrate([80, 50, 80]);
+}
+
+function beepDone() {
+  beep(523, 0.15, 0.45);
+  setTimeout(() => beep(659, 0.15, 0.45), 200);
+  setTimeout(() => beep(784, 0.15, 0.45), 400);
+  setTimeout(() => beep(1047, 0.5, 0.5), 600);
+  vibrate([100, 80, 100, 80, 200]);
+}
+
+// -- Haptic --
+function vibrate(pattern) {
+  if (navigator.vibrate) navigator.vibrate(pattern);
+}
+
+// -- WakeLock --
+async function lockScreen() {
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch(e) {}
+}
+async function unlockScreen() {
+  try { if (wakeLock) { await wakeLock.release(); wakeLock = null; } } catch(e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (running && document.visibilityState === 'visible') lockScreen();
+});
+
+// -- Dots --
+function buildDots() {
+  elDots.innerHTML = '';
+  for (let i = 0; i < totalRounds; i++) {
+    const d = document.createElement('div');
+    d.className = 'dot';
+    if (i < curRound - 1) d.classList.add('done');
+    if (i === curRound - 1 && (running || curRound > 0)) d.classList.add('active');
+    elDots.appendChild(d);
+  }
+}
+
+// -- Ring --
+function setRing(left, total) {
+  const pct = left / total;
+  elRing.style.strokeDashoffset = CIRC * (1 - pct);
+}
+
+// -- Elapsed --
+function fmtTime(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+function startElapsed() {
+  elapsedSec = 0;
+  elElapsed.textContent = '';
+  elapsedTimer = setInterval(() => {
+    elapsedSec++;
+    elElapsed.textContent = `已用时 ${fmtTime(elapsedSec)}`;
+  }, 1000);
+}
+
+function stopElapsed() {
+  if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+}
+
+// -- Render --
+function render() {
+  elCount.textContent = timeLeft;
+  const total = isSprint ? SPRINT : REST;
+  setRing(timeLeft, total);
+  buildDots();
+
+  const isWarn = timeLeft <= 5 && timeLeft > 0;
+  elCount.classList.toggle('pulse', isWarn);
+  elWarnFlash.classList.toggle('on', isWarn);
+}
+
+function setPhaseUI() {
+  if (!running && curRound === 0) {
+    body.className = 'phase-ready';
+    elPhase.textContent = '准备开始';
+    elPhase.className = 'phase-label ready';
+    elSub.textContent = '冲刺 40s / 休息 20s';
+    elRound.textContent = '第 -- / -- 轮';
+    return;
+  }
+
+  elPhase.classList.remove('pop');
+  void elPhase.offsetWidth;
+  elPhase.classList.add('pop');
+
+  if (isSprint) {
+    body.className = 'phase-sprint';
+    elPhase.textContent = '冲刺!';
+    elPhase.className = 'phase-label pop';
+    elSub.textContent = '全力以赴';
+  } else {
+    body.className = 'phase-rest';
+    elPhase.textContent = '休息';
+    elPhase.className = 'phase-label pop';
+    elSub.textContent = '调整呼吸';
+  }
+  elRound.textContent = `第 ${curRound} / ${totalRounds} 轮`;
+}
+
+// -- Main tick --
+function tick() {
+  timeLeft--;
+
+  if (timeLeft <= 5 && timeLeft > 0) {
+    beepCountdown(timeLeft);
+    elCount.classList.remove('tick-bump');
+    void elCount.offsetWidth;
+    elCount.classList.add('tick-bump');
+  }
+
+  if (timeLeft <= 0) {
+    elCount.classList.remove('pulse');
+    elWarnFlash.classList.remove('on');
+
+    if (isSprint) {
+      isSprint = false;
+      timeLeft = REST;
+      beepRest();
+    } else {
+      curRound++;
+      if (curRound > totalRounds) {
+        running = false;
+        clearInterval(ticker); ticker = null;
+        stopElapsed();
+        unlockScreen();
+        body.className = 'phase-done';
+        elPhase.textContent = '完成!';
+        elPhase.className = 'phase-label pop';
+        elCount.textContent = '--';
+        elSub.textContent = '';
+        elRound.textContent = `${totalRounds} 轮全部完成`;
+        buildDots();
+        elStart.textContent = '开始';
+        elStart.className = 'btn btn-start';
+        showDone();
+        return;
+      }
+      isSprint = true;
+      timeLeft = SPRINT;
+      beepSprint();
+    }
+    setPhaseUI();
+    elRing.classList.add('reset-anim');
+    setTimeout(() => elRing.classList.remove('reset-anim'), 350);
+  }
+
+  render();
+}
+
+// -- Done screen --
+function showDone() {
+  $('doneRounds').textContent = totalRounds;
+  $('doneTime').textContent = fmtTime(elapsedSec);
+  const cals = Math.round(elapsedSec / 60 * 15);
+  $('doneCals').textContent = cals;
+  $('doneSub').textContent = `${totalRounds} 轮 Tabata 跳绳训练`;
+  setTimeout(() => { elDone.classList.add('show'); beepDone(); }, 300);
+}
+
+function closeDone() {
+  elDone.classList.remove('show');
+  resetTimer();
+}
+
+// -- Pre-start countdown (3-2-1-GO) --
+function prestartCountdown() {
+  return new Promise(resolve => {
+    elPrestart.classList.add('show');
+    let count = 3;
+    showPrestartNum(count);
+    beepPrestart();
+
+    const iv = setInterval(() => {
+      count--;
+      if (count > 0) {
+        showPrestartNum(count);
+        beepPrestart();
+      } else if (count === 0) {
+        elPrestartN.textContent = 'GO!';
+        elPrestartN.className = 'prestart-num go';
+        elPrestartN.style.animation = 'none';
+        void elPrestartN.offsetWidth;
+        elPrestartN.style.animation = '';
+        beepGo();
+      } else {
+        clearInterval(iv);
+        elPrestart.classList.remove('show');
+        resolve();
+      }
+    }, 800);
+  });
+}
+
+function showPrestartNum(n) {
+  elPrestartN.textContent = n;
+  elPrestartN.className = 'prestart-num';
+  elPrestartN.style.animation = 'none';
+  void elPrestartN.offsetWidth;
+  elPrestartN.style.animation = '';
+}
+
+// -- Controls --
+async function toggleStart() {
+  if (!running) {
+    if (curRound === 0) {
+      elStart.disabled = true;
+      disableSelector(true);
+      await prestartCountdown();
+      elStart.disabled = false;
+
+      curRound = 1;
+      isSprint = true;
+      timeLeft = SPRINT;
+      beepSprint();
+      startElapsed();
+    }
+    running = true;
+    setPhaseUI();
+    render();
+    ticker = setInterval(tick, 1000);
+    elStart.textContent = '暂停';
+    elStart.className = 'btn btn-start paused';
+    lockScreen();
+    disableSelector(true);
+    elSelector.classList.add('hidden');
+  } else {
+    running = false;
+    clearInterval(ticker); ticker = null;
+    elStart.textContent = '继续';
+    elStart.className = 'btn btn-start';
+    unlockScreen();
+  }
+}
+
+function resetTimer() {
+  running = false;
+  clearInterval(ticker); ticker = null;
+  stopElapsed();
+  curRound = 0;
+  isSprint = true;
+  timeLeft = SPRINT;
+  elapsedSec = 0;
+  elElapsed.textContent = '';
+  elRing.classList.add('reset-anim');
+  setRing(1, 1);
+  setTimeout(() => elRing.classList.remove('reset-anim'), 350);
+  elCount.textContent = SPRINT;
+  elCount.classList.remove('pulse', 'tick-bump');
+  elWarnFlash.classList.remove('on');
+  elStart.textContent = '开始';
+  elStart.className = 'btn btn-start';
+  setPhaseUI();
+  buildDots();
+  unlockScreen();
+  disableSelector(false);
+  elSelector.classList.remove('hidden');
+}
+
+function setRounds(n) {
+  if (running || curRound > 0) return;
+  totalRounds = n;
+  document.querySelectorAll('.sel-btn').forEach(b => {
+    b.classList.toggle('active', +b.dataset.val === n);
+  });
+  buildDots();
+}
+
+function disableSelector(on) {
+  document.querySelectorAll('.sel-btn').forEach(b => b.disabled = on);
+}
+
+// -- Init --
+buildDots();
+setRing(1, 1);
+</script>
+</body>
+</html>
